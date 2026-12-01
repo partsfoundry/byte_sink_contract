@@ -9,12 +9,12 @@ failing at a return of 0.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -523,7 +523,7 @@ pub enum Sent {
- /// assert_eq!(classify(-2), Sent::NoSink); // keep running; the bytes go nowhere
+@@ -815,7 +815,7 @@ impl core::error::Error for SendError {}
+ /// assert_eq!(classify(-2), Err(SendError::NoSink)); // keep running; the bytes go nowhere
  /// ```
- pub const fn classify(returned: i64) -> Sent {
+ pub const fn classify(returned: i64) -> Result<(), SendError> {
 -    if returned >= 0 {
 +    if returned > 0 {
-         Sent::Ok
+         Ok(())
      } else if returned == GONE {
-         Sent::Gone
+         Err(SendError::Gone)

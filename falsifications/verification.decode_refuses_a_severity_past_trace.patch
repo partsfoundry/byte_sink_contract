@@ -1,0 +1,20 @@
+Falsifies `byte_sink_contract::verification::decode_refuses_a_severity_past_trace`.
+
+The defect: the decoder takes any severity field up to 255, so a level past trace reaches a sink,
+which then reads it as unset.
+
+Expected to fail: the harness's claim that the severity refusal comes exactly for a field above 9;
+Kani reports it failing at a field of 10.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -662,7 +662,7 @@ impl Message {
+                 return Err(DecodeError::UnknownKind { kind });
+             }
+             let field = ((word_zero >> SEVERITY_SHIFT) & 0xff) as u8;
+-            if field as usize > Severity::ALL.len() {
++            if field as usize > 0xff {
+                 return Err(DecodeError::SeverityPastTrace { field });
+             }
+             // The second word is bytes 0 to 7 and the third bytes 8 to 15, little-endian.

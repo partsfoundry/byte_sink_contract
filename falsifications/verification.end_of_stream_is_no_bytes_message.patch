@@ -1,20 +1,20 @@
 Falsifies `byte_sink_contract::verification::end_of_stream_is_no_bytes_message`.
 
-The defect: `end_of_stream` is built with the bytes opcode, so the end-of-stream first word equals an empty
-bytes message and a sink cannot tell the writer is finished.
+The defect: `end_of_stream` is built with the bytes opcode, so the end-of-stream first word equals
+an empty bytes message and a sink cannot tell the writer is finished.
 
-Expected to fail: the harness's claim that `end_of_stream()` differs from `first_word(OPERATION_BYTES, n)`; Kani
-reports it failing at a count of 0.
+Expected to fail: the harness's claim that `end_of_stream()` differs from
+`first_word(Operation::BYTES, n)`; Kani reports it failing at a count of 0.
 
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -175,7 +175,7 @@ pub const fn len(word_zero: u64) -> usize {
+@@ -231,7 +231,7 @@ pub const fn len(word_zero: u64) -> usize {
  /// ```
  #[doc(alias = "eof")]
  pub const fn end_of_stream() -> u64 {
--    first_word(OPERATION_END_OF_STREAM, 0)
-+    first_word(OPERATION_BYTES, 0)
+-    first_word(Operation::END_OF_STREAM, 0)
++    first_word(Operation::BYTES, 0)
  }
  
  /// The three words of one message, in the order a `SEND` carries them: the first word (opcode, body

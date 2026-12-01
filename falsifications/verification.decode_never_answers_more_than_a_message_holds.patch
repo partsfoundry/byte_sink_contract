@@ -1,0 +1,20 @@
+Falsifies `byte_sink_contract::verification::decode_never_answers_more_than_a_message_holds`.
+
+The defect: `decode` lets a count one past the inline maximum through, so a message claiming
+seventeen bytes decodes as seventeen.
+
+Expected to fail: the harness's claim that `n <= MAXIMUM_INLINE_BYTES`; Kani reports it failing at a
+count of 17.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -649,7 +649,7 @@ impl Message {
+         if operation.0 == Operation::BYTES.0 {
+             // Compared as `u64`, so a target whose `usize` is narrower cannot truncate the count.
+             let count = word_zero & 0xffff_ffff;
+-            if count > MAXIMUM_INLINE_BYTES as u64 {
++            if count > MAXIMUM_INLINE_BYTES as u64 + 1 {
+                 return Err(DecodeError::CountPastMessage {
+                     count: count as u32,
+                 });

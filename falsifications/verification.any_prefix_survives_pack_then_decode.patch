@@ -1,17 +1,17 @@
-Falsifies `byte_sink_contract::verification::any_prefix_survives_pack_then_unpack`.
+Falsifies `byte_sink_contract::verification::any_prefix_survives_pack_then_decode`.
 
 The defect: `pack` fills the third word from the first eight bytes instead of the last eight, so
 a message longer than eight bytes carries its first half twice.
 
-Expected to fail: the harness's claim that the unpacked bytes equal the source; Kani reports the
-comparison failing at `n = 9`.
+Expected to fail: the harness's claim that `decode` takes the packed message and gives back the
+source bytes; Kani reports it failing at `n = 9`.
 
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -272,7 +272,7 @@ pub const fn pack(bytes: &[u8]) -> (MessageWords, usize) {
+@@ -345,7 +345,7 @@ pub const fn pack(bytes: &[u8]) -> (MessageWords, usize) {
          MessageWords::new(
-             first_word(OPERATION_BYTES, n as u32),
+             first_word(Operation::BYTES, n as u32),
              value as u64,
 -            (value >> 64) as u64,
 +            value as u64,

@@ -10,16 +10,19 @@ non-zero second or third word.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -485,11 +485,7 @@ pub const fn unpack(words: MessageWords, out: &mut [u8; MAXIMUM_INLINE_BYTES]) -
+@@ -677,15 +677,6 @@ impl Message {
              high.copy_from_slice(&word_two.to_le_bytes());
-             Message::Bytes(n)
-         }
--        OPERATION_END_OF_STREAM
--            if word_zero == end_of_stream() && word_one == 0 && word_two == 0 =>
--        {
--            Message::EndOfStream
--        }
-+        OPERATION_END_OF_STREAM => Message::EndOfStream,
-         _ => Message::Malformed,
-     }
- }
+             Ok(Message::Bytes(count as usize))
+         } else if operation.0 == Operation::END_OF_STREAM.0 {
+-            if word_zero != end_of_stream() {
+-                return Err(DecodeError::ReservedBitsSet { word: 0 });
+-            }
+-            if word_one != 0 {
+-                return Err(DecodeError::ReservedBitsSet { word: 1 });
+-            }
+-            if word_two != 0 {
+-                return Err(DecodeError::ReservedBitsSet { word: 2 });
+-            }
+             Ok(Message::EndOfStream)
+         } else {
+             Err(DecodeError::UnknownOperation { operation })

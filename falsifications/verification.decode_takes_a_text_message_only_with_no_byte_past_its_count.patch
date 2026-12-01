@@ -1,0 +1,20 @@
+Falsifies `byte_sink_contract::verification::decode_takes_a_text_message_only_with_no_byte_past_its_count`.
+
+The defect: the decoder does not look past the count, so a writer can hide bytes after it that a
+sink copies into its buffer and a later reader might trust.
+
+Expected to fail: the harness's claim that a message with a non-zero byte past its count is
+refused with `BytesPastCount`.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -667,7 +667,7 @@ impl Message {
+             }
+             // The second word is bytes 0 to 7 and the third bytes 8 to 15, little-endian.
+             let value = (word_one as u128) | ((word_two as u128) << 64);
+-            if count < MAXIMUM_INLINE_BYTES as u64 && value >> (count * 8) != 0 {
++            if false && value >> (count * 8) != 0 {
+                 return Err(DecodeError::BytesPastCount {
+                     count: count as u32,
+                 });
