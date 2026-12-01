@@ -1,0 +1,19 @@
+Falsifies `byte_sink_contract::verification::severity_reads_back_and_leaves_the_rest`.
+
+The defect: `with_severity` writes the level itself instead of the level plus one, so emergency
+reads back as unset and every other level reads back as the one above it.
+
+Expected to fail: the harness's claim that the level reads back unchanged, for any level.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -549,7 +549,7 @@ pub const fn severity(word_zero: u64) -> Option<Severity> {
+ /// assert_eq!(len(marked), 11); // the count is untouched
+ /// ```
+ pub const fn with_severity(word_zero: u64, level: Severity) -> u64 {
+-    (word_zero & !(0xff << SEVERITY_SHIFT)) | (((level as u64) + 1) << SEVERITY_SHIFT)
++    (word_zero & !(0xff << SEVERITY_SHIFT)) | ((level as u64) << SEVERITY_SHIFT)
+ }
+ 
+ /// The body kind a bytes message's first word carries (see [`KIND_SHIFT`]).

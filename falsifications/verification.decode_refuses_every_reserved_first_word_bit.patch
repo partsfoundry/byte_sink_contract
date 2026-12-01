@@ -1,0 +1,20 @@
+Falsifies `byte_sink_contract::verification::decode_refuses_every_reserved_first_word_bit`.
+
+The defect: the decoder does not check bits 55:48 of a bytes message, so a writer can set them
+and every sink takes the message, which leaves those bits unable to carry a meaning later.
+
+Expected to fail: the harness's `assert_eq!` that the refusal is `ReservedBitsSet`, for any first
+word with one of those bits set.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -654,7 +654,7 @@ impl Message {
+                     count: count as u32,
+                 });
+             }
+-            if word_zero & RESERVED_FIRST_WORD_BITS != 0 {
++            if false {
+                 return Err(DecodeError::ReservedBitsSet { word: 0 });
+             }
+             let kind = kind(word_zero);
