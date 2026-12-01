@@ -11,11 +11,11 @@ sentence beside it.
   meaning raises the breaking part, since a sink refuses what it does not know.
 - `Message::decode` replaces `unpack` and returns `Result<Message, DecodeError>`. `DecodeError` names
   each cause, and `Message::Malformed` goes. The decoder now also refuses a bit set in 55:48, a
-  severity field above 9 and a non-zero byte past the count, which the contract reserves.
+  severity field above 8 and a non-zero byte past the count, which the contract reserves.
 - The opcodes are `Operation::BYTES` and `Operation::END_OF_STREAM`, and the body kind is
   `Kind::TEXT`: newtypes over `u8`, so a `match` needs no number. `first_word` takes an `Operation`,
   and `operation` and `kind` return one.
-- `Severity` is an enum of nine levels, the eight syslog levels and then `Trace`. `with_severity`
+- `Severity` is an enum of the eight syslog levels. `with_severity`
   takes one and no longer clamps; `severity` returns `Option<Severity>`. The field is eight bits and
   holds the level plus one.
 - `classify` returns `Result<(), SendError>`, with `Gone` and `NoSink`, and `Sent` goes.
