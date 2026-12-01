@@ -10,7 +10,8 @@ One framing for "write these bytes there".
 Up to sixteen bytes ride in three 64-bit message registers, with an opcode and a count in the first
 word, so a terminal, a file and a pipe can sit behind one capability slot.
 
-A writer packs its bytes with `pack`, sends the three words, and ends the stream with one
+A writer packs its bytes with `pack`, or splits a longer run with `pack_chunks`, sends the three
+words of each message, and ends the stream with one
 end-of-stream message. A sink decodes each message with `unpack`, which refuses anything the framing
 does not define. The crate is `no_std`, has no dependencies and is dual licensed `MIT OR
 Apache-2.0`. Kani proves it: every property it claims is a harness in the tree, and every harness
@@ -18,20 +19,17 @@ carries a falsification patch that shows what turns it red.
 
 ## EXAMPLES
 
-Pack a line, decode each message as a sink would, and end the stream.
+Split a line into messages, decode each message as a sink would, and end the stream.
 
 ```rust
-use byte_sink_contract::{MAXIMUM_INLINE_BYTES, Message, MessageWords, end_of_stream, pack, unpack};
+use byte_sink_contract::{MAXIMUM_INLINE_BYTES, Message, MessageWords, end_of_stream};
+use byte_sink_contract::{pack_chunks, unpack};
 
 let line = b"the quick brown fox\n"; // 20 bytes: two messages and an end of stream
 let mut received = [0u8; 32];
 let mut got = 0;
 
-let mut rest = &line[..];
-while !rest.is_empty() {
-    let (words, taken) = pack(rest);
-    rest = &rest[taken..]; // the count says how much `pack` took, so no tail is lost silently
-
+for words in pack_chunks(line) {
     let mut buffer = [0u8; MAXIMUM_INLINE_BYTES];
     match unpack(words, &mut buffer) {
         Message::Bytes(count) => {
@@ -46,6 +44,9 @@ let end = MessageWords::new(end_of_stream(), 0, 0);
 assert_eq!(unpack(end, &mut [0u8; MAXIMUM_INLINE_BYTES]), Message::EndOfStream);
 assert_eq!(&received[..got], line);
 ```
+
+A writer that sends as it goes calls `pack` itself: it returns one message and the count it took,
+so no tail is lost silently.
 
 Tell a delivered message from a missing sink and from a destroyed one by the return of the send.
 

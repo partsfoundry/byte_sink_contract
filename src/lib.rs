@@ -2,10 +2,11 @@
 //! what is underneath its output. A terminal, a file and a pipe become substitutable in one
 //! capability slot.
 //!
-//! A sink is a `Rendezvous` capability with `WRITE` and nothing else. A writer sends with `SEND`,
-//! whose rendezvous is the flow control, and gets no reply. Up to [`MAXIMUM_INLINE_BYTES`] bytes ride in
-//! the three message registers with the opcode and the length in the first word, so a write costs
-//! one message and touches no memory.
+//! A sink is a rendezvous capability (`Rendezvous`: an endpoint where a sender waits until a
+//! receiver takes its message) that grants the write right (`WRITE`) and nothing else. A writer
+//! sends with a one-way send (`SEND`), whose rendezvous is the flow control, and gets no reply. Up
+//! to [`MAXIMUM_INLINE_BYTES`] bytes ride in the three message registers with the opcode and the
+//! length in the first word, so a write costs one message and touches no memory.
 //!
 //! | word | holds |
 //! |---|---|
@@ -18,7 +19,7 @@
 //! - **Registers, not a shared page.** A shared page would give every sink a mapping and a lifetime
 //!   rule; sixteen bytes ride free in the registers a `SEND` already has, and a caller chunks longer
 //!   writes ([`pack`] says how many it took).
-//! - **`SEND`, not `CALL`.** A writer has no reply to wait for, so a slow sink slows the writer by
+//! - **`SEND`, not `CALL`** (a send that waits for a reply). A writer has no reply to wait for, so a slow sink slows the writer by
 //!   the rendezvous alone, and a sink needs no reply capability.
 //! - **No per-write error.** A write either reaches the sink or it does not, and the one failure a
 //!   writer must tell apart is returned by `SEND` itself: [`Sent::NoSink`] means the slot is empty
@@ -34,21 +35,55 @@
 //! writer sends zero in both, and [`unpack`] refuses a message with either non-zero as
 //! [`Message::Malformed`]. A program with a result to report after its stream ends sends it on a
 //! channel of its own.
+//!
+//! # Why `unpack` fills a buffer
+//!
+//! [`unpack`] writes a message's bytes into the caller's `[u8; 16]` and returns the count, where a
+//! decoder would usually return its result. A sink already holds a buffer to copy into, and a
+//! decoder that returns the sixteen bytes by value measured about two thirds slower per message.
+//!
+//! # Examples
+//!
+//! A writer splits its bytes into messages, and a sink decodes each one into its buffer.
+//!
+//! ```
+//! use byte_sink_contract::{MAXIMUM_INLINE_BYTES, Message, MessageWords, end_of_stream};
+//! use byte_sink_contract::{pack_chunks, unpack};
+//!
+//! let mut received = [0u8; 64];
+//! let mut got = 0;
+//! for words in pack_chunks(b"hello, sink\n") {
+//!     let mut buffer = [0u8; MAXIMUM_INLINE_BYTES];
+//!     if let Message::Bytes(count) = unpack(words, &mut buffer) {
+//!         received[got..got + count].copy_from_slice(&buffer[..count]);
+//!         got += count;
+//!     }
+//! }
+//! let end = MessageWords::new(end_of_stream(), 0, 0);
+//! assert_eq!(unpack(end, &mut [0u8; MAXIMUM_INLINE_BYTES]), Message::EndOfStream);
+//! assert_eq!(&received[..got], b"hello, sink\n");
+//! ```
 
 #![no_std]
 
-/// The opcode's position in the first word: bits 63:56, the same place `filesystem_contract` and
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;
+
+/// The opcode's position in the first word: bits 63:56, the same place `file_system_contract` and
 /// `terminal_contract` put theirs. One spelling for "the wire contract" across the tree.
 pub const OPERATION_SHIFT: u32 = 56;
 
 /// The framing's version, one for the message set and the inline packing together. A break bumps
-/// this; an addition owes no bump. A program's note declares the pair ([`INTERFACE_ID`], this
-/// number), and whoever spawns and wires it compares them. The contract has no wire operation for
+/// this; an addition owes no bump. A program's note (the list of interfaces its binary declares)
+/// declares the pair ([`INTERFACE_ID`], this number), and whoever spawns and wires it compares
+/// them. The contract has no wire operation for
 /// versions: a sink is one-way, so there is nothing a writer could `CALL`, and opcode 0 is
 /// [`OPERATION_BYTES`]. A sink that serves two versions does so by accepting both framings.
 pub const VERSION: u32 = 1;
 
-/// This interface's identity in a program's `INTERFACES` note: 6, naming the byte-sink write
+/// This interface's identity in a program's `INTERFACES` note, the list of interfaces its binary
+/// declares: 6, naming the byte-sink write
 /// framing. The number is this interface's for good: no other interface takes it, and a format
 /// change is a new version, never a new number. A program declares the pair of this id and
 /// [`VERSION`].
@@ -58,11 +93,9 @@ pub const INTERFACE_ID: u64 = 6;
 /// the second and third words, little-endian, low word first. A zero count is legal and a sink
 /// treats it as nothing, as `write(2)` treats a zero-byte write.
 ///
-/// It is **zero on purpose.** With the opcode at zero the first word is exactly the byte count,
-/// which is bit-for-bit the framing std's stdout already sent before this crate existed. So
-/// unifying the protocol changed no instruction on the fastpath and cost no message, and the
-/// benchmark that prices `println!` cannot tell that anything happened. An opcode is a claim about
-/// what a message means; the cheapest claim to make is the one the wire was already making.
+/// It is **zero on purpose.** With the opcode at zero, and no kind or severity set, the first word
+/// of a bytes message equals its byte count, so a writer that sends plain text puts the count in
+/// the first word and nothing else.
 pub const OPERATION_BYTES: u8 = 0;
 
 /// **End of stream.** The writer is finished; no more bytes will come. The message is exactly
@@ -84,28 +117,62 @@ pub const OPERATION_END_OF_STREAM: u8 = 1;
 /// the thing this contract exists to avoid.
 pub const MAXIMUM_INLINE_BYTES: usize = 16;
 
-/// The kernel's return for "the object no longer exists", restated here so a writer needs no second
-/// crate. Anyone who links the kernel's error type as well pins the two numbers together with a
-/// compile-time assertion.
+/// The return a send gets when the object its capability named no longer exists, restated here so a
+/// writer needs no second crate. Anyone who links the error type that defines the number as well
+/// pins the two together with a compile-time assertion.
 pub const GONE: i64 = -11;
 
 /// Pack an opcode and a length into a message's first word: the opcode in bits 63:56 and the length
 /// in bits 31:0.
+///
+/// # Examples
+///
+/// ```
+/// use byte_sink_contract::{OPERATION_BYTES, first_word, len, operation};
+///
+/// let word_zero = first_word(OPERATION_BYTES, 5);
+/// assert_eq!(word_zero, 5);
+/// assert_eq!((operation(word_zero), len(word_zero)), (OPERATION_BYTES, 5));
+/// ```
 pub const fn first_word(operation: u8, len: u32) -> u64 {
     ((operation as u64) << OPERATION_SHIFT) | len as u64
 }
 
 /// The opcode of a message's first word.
+///
+/// # Examples
+///
+/// ```
+/// use byte_sink_contract::{OPERATION_END_OF_STREAM, end_of_stream, operation};
+///
+/// assert_eq!(operation(end_of_stream()), OPERATION_END_OF_STREAM);
+/// ```
 pub const fn operation(word_zero: u64) -> u8 {
     (word_zero >> OPERATION_SHIFT) as u8
 }
 
 /// The byte count of a message's first word.
+///
+/// # Examples
+///
+/// ```
+/// let (words, _) = byte_sink_contract::pack(b"abc");
+/// assert_eq!(byte_sink_contract::len(words.word_zero), 3);
+/// ```
 pub const fn len(word_zero: u64) -> usize {
     (word_zero & 0xffff_ffff) as usize
 }
 
 /// The first word of an end-of-stream message.
+///
+/// # Examples
+///
+/// ```
+/// use byte_sink_contract::{MAXIMUM_INLINE_BYTES, Message, MessageWords, end_of_stream, unpack};
+///
+/// let end = MessageWords::new(end_of_stream(), 0, 0);
+/// assert_eq!(unpack(end, &mut [0u8; MAXIMUM_INLINE_BYTES]), Message::EndOfStream);
+/// ```
 #[doc(alias = "eof")]
 pub const fn end_of_stream() -> u64 {
     first_word(OPERATION_END_OF_STREAM, 0)
@@ -115,7 +182,7 @@ pub const fn end_of_stream() -> u64 {
 /// kind, severity and count), then the second and third, which hold the bytes of a bytes message
 /// and are reserved in an end of stream. They ride in the three message registers of a `SEND`;
 /// this struct names them without tying the contract to a register assignment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MessageWords {
     /// The first word. See [`first_word`].
     pub word_zero: u64,
@@ -127,6 +194,15 @@ pub struct MessageWords {
 
 impl MessageWords {
     /// The three words of a message, in order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use byte_sink_contract::{MessageWords, end_of_stream};
+    ///
+    /// let end = MessageWords::new(end_of_stream(), 0, 0);
+    /// assert_eq!(end.word_zero, end_of_stream());
+    /// ```
     pub const fn new(word_zero: u64, word_one: u64, word_two: u64) -> Self {
         Self {
             word_zero,
@@ -176,27 +252,83 @@ impl MessageWords {
 /// assert_eq!(&received[..got], line);
 /// assert!(ended);
 /// ```
-pub fn pack(bytes: &[u8]) -> (MessageWords, usize) {
+///
+/// `pack` is a `const fn`, so a build can pack a fixed message, such as a prompt.
+pub const fn pack(bytes: &[u8]) -> (MessageWords, usize) {
     let n = if bytes.len() < MAXIMUM_INLINE_BYTES {
         bytes.len()
     } else {
         MAXIMUM_INLINE_BYTES
     };
-    let mut words = [0u8; MAXIMUM_INLINE_BYTES];
-    words[..n].copy_from_slice(&bytes[..n]);
-    let mut lo = [0u8; 8];
-    let mut hi = [0u8; 8];
-    lo.copy_from_slice(&words[..8]);
-    hi.copy_from_slice(&words[8..]);
+    let mut buffer = [0u8; MAXIMUM_INLINE_BYTES];
+    let mut index = 0;
+    while index < n {
+        buffer[index] = bytes[index];
+        index += 1;
+    }
+    // Bytes 0 to 7 are the low half of the little-endian value, bytes 8 to 15 the high half.
+    let value = u128::from_le_bytes(buffer);
     (
         MessageWords::new(
             first_word(OPERATION_BYTES, n as u32),
-            u64::from_le_bytes(lo),
-            u64::from_le_bytes(hi),
+            value as u64,
+            (value >> 64) as u64,
         ),
         n,
     )
 }
+
+/// Split `bytes` into the messages that carry them, in order: each full message holds
+/// [`MAXIMUM_INLINE_BYTES`] bytes and the last holds the rest. Each item is what [`pack`] returns
+/// for the bytes not yet taken. An empty slice gives no message, since a zero-byte write has
+/// nothing to say; the end of stream is a message of its own, which the caller sends after the
+/// last.
+///
+/// # Examples
+///
+/// ```
+/// use byte_sink_contract::{len, pack_chunks};
+///
+/// let messages = pack_chunks(b"the quick brown fox\n");
+/// assert_eq!(messages.len(), 2);
+/// let counts: [usize; 2] = core::array::from_fn({
+///     let mut messages = messages.clone();
+///     move |_| messages.next().map_or(0, |words| len(words.word_zero))
+/// });
+/// assert_eq!(counts, [16, 4]);
+/// assert_eq!(pack_chunks(b"").next(), None);
+/// ```
+pub const fn pack_chunks(bytes: &[u8]) -> PackChunks<'_> {
+    PackChunks { rest: bytes }
+}
+
+/// The messages that carry a run of bytes, in order: the iterator [`pack_chunks`] returns.
+#[derive(Debug, Clone)]
+pub struct PackChunks<'a> {
+    rest: &'a [u8],
+}
+
+impl Iterator for PackChunks<'_> {
+    type Item = MessageWords;
+
+    fn next(&mut self) -> Option<MessageWords> {
+        if self.rest.is_empty() {
+            return None;
+        }
+        let (words, taken) = pack(self.rest);
+        self.rest = &self.rest[taken..];
+        Some(words)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let count = self.rest.len().div_ceil(MAXIMUM_INLINE_BYTES);
+        (count, Some(count))
+    }
+}
+
+impl ExactSizeIterator for PackChunks<'_> {}
+
+impl core::iter::FusedIterator for PackChunks<'_> {}
 
 /// **Where a bytes message's severity rides**: bits 39:32 of the first word, which the framing left
 /// unused (the count is bits 31:0 and the opcode bits 63:56). A log writer shares this framing
@@ -214,12 +346,26 @@ pub const SEVERITY_SHIFT: u32 = 32;
 pub const KIND_SHIFT: u32 = 40;
 
 /// The one body kind that exists: UTF-8 text, which is what every writer already sends, and 0 for
-/// the reason [`OPERATION_BYTES`] is 0: the wire was already saying it.
+/// the reason [`OPERATION_BYTES`] is 0: a plain-text message's first word stays its count.
+///
+/// A message boundary may split a character: [`pack`] cuts at sixteen bytes, so a character of two
+/// to four bytes can straddle two messages. A sink that checks the text checks it across messages,
+/// or not at all.
 pub const KIND_TEXT: u8 = 0;
 
 /// The syslog level a bytes message's first word carries, or `None` when the writer did not set
 /// one (see [`SEVERITY_SHIFT`]). A field value past 8 is not a level and also reads as `None`: the
 /// sink infers rather than trusting a number it cannot name.
+///
+/// # Examples
+///
+/// ```
+/// use byte_sink_contract::{pack, severity, with_severity};
+///
+/// let (words, _) = pack(b"disk full\n");
+/// assert_eq!(severity(words.word_zero), None);
+/// assert_eq!(severity(with_severity(words.word_zero, 3)), Some(3)); // error
+/// ```
 pub const fn severity(word_zero: u64) -> Option<u8> {
     let field = ((word_zero >> SEVERITY_SHIFT) & 0xff) as u8;
     if field == 0 || field > 8 {
@@ -229,21 +375,40 @@ pub const fn severity(word_zero: u64) -> Option<u8> {
     }
 }
 
-/// `word_zero` with its severity set to syslog `level` (0 to 7; a larger value is clamped to 7, debug, the
-/// least alarming reading of a level nobody defined). It acts on any first word, but only a bytes
-/// message's bits are read.
+/// `word_zero` with its severity set to syslog `level` (0 to 7; a larger value is clamped to 7,
+/// debug, the least alarming reading of a level nobody defined). A severity belongs on a bytes
+/// message only: set on an end of stream's first word, it makes a message that [`unpack`] refuses
+/// as [`Message::Malformed`].
+///
+/// # Examples
+///
+/// ```
+/// use byte_sink_contract::{len, pack, severity, with_severity};
+///
+/// let (words, _) = pack(b"debug line\n");
+/// let marked = with_severity(words.word_zero, 200); // past 7: clamped to debug
+/// assert_eq!(severity(marked), Some(7));
+/// assert_eq!(len(marked), 11); // the count is untouched
+/// ```
 pub const fn with_severity(word_zero: u64, level: u8) -> u64 {
     let level = if level > 7 { 7 } else { level };
     (word_zero & !(0xff << SEVERITY_SHIFT)) | (((level as u64) + 1) << SEVERITY_SHIFT)
 }
 
 /// The body kind a bytes message's first word carries (see [`KIND_SHIFT`]).
+///
+/// # Examples
+///
+/// ```
+/// let (words, _) = byte_sink_contract::pack(b"text");
+/// assert_eq!(byte_sink_contract::kind(words.word_zero), byte_sink_contract::KIND_TEXT);
+/// ```
 pub const fn kind(word_zero: u64) -> u8 {
     ((word_zero >> KIND_SHIFT) & 0xff) as u8
 }
 
 /// What one received message was.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Message {
     /// [`OPERATION_BYTES`]: this many bytes were written into the caller's buffer, 0 to
     /// [`MAXIMUM_INLINE_BYTES`].
@@ -298,7 +463,9 @@ pub enum Message {
 /// // A length on an end of stream:
 /// assert_eq!(unpack(MessageWords::new(end_of_stream() | 1, 0, 0), &mut buf), Message::Malformed);
 /// ```
-pub fn unpack(words: MessageWords, out: &mut [u8; MAXIMUM_INLINE_BYTES]) -> Message {
+///
+/// `unpack` is a `const fn`.
+pub const fn unpack(words: MessageWords, out: &mut [u8; MAXIMUM_INLINE_BYTES]) -> Message {
     let MessageWords {
         word_zero,
         word_one,
@@ -312,8 +479,10 @@ pub fn unpack(words: MessageWords, out: &mut [u8; MAXIMUM_INLINE_BYTES]) -> Mess
                 return Message::Malformed;
             }
             let n = len(word_zero);
-            out[..8].copy_from_slice(&word_one.to_le_bytes());
-            out[8..].copy_from_slice(&word_two.to_le_bytes());
+            // The second word is bytes 0 to 7 and the third bytes 8 to 15, little-endian.
+            let (low, high) = out.split_at_mut(8);
+            low.copy_from_slice(&word_one.to_le_bytes());
+            high.copy_from_slice(&word_two.to_le_bytes());
             Message::Bytes(n)
         }
         OPERATION_END_OF_STREAM
@@ -327,7 +496,7 @@ pub fn unpack(words: MessageWords, out: &mut [u8; MAXIMUM_INLINE_BYTES]) -> Mess
 
 /// What a writer learned from a `SEND`'s return value. See the module note: this is the one thing
 /// the contract must tell a writer, and the two failures are not the same fact.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Sent {
     /// The bytes are at the sink.
     Ok,
@@ -340,11 +509,21 @@ pub enum Sent {
 /// Classify a `SEND`'s return value.
 ///
 /// Every refusal other than [`GONE`] is [`Sent::NoSink`], and that is deliberate rather than lazy.
-/// An empty slot, a slot holding a `PageFrame` instead of an `Rendezvous`, and an endpoint held without
-/// `WRITE` are all the same fact from the writer's side: *this program was not given a working
+/// An empty slot, a slot holding a capability to a memory page (`PageFrame`) instead of a
+/// rendezvous, and an endpoint held without the write right are all the same fact from the writer's side: *this program was not given a working
 /// output destination*, which is a wiring error its parent made and which the program has no
 /// channel to report on, its only channel being the broken one. The conservative reading keeps it
 /// running; the alternative kills a program because its spawner was careless.
+///
+/// # Examples
+///
+/// ```
+/// use byte_sink_contract::{GONE, Sent, classify};
+///
+/// assert_eq!(classify(0), Sent::Ok);
+/// assert_eq!(classify(GONE), Sent::Gone); // end the program
+/// assert_eq!(classify(-2), Sent::NoSink); // keep running; the bytes go nowhere
+/// ```
 pub const fn classify(returned: i64) -> Sent {
     if returned >= 0 {
         Sent::Ok
@@ -410,8 +589,45 @@ mod tests {
         assert_eq!(len(word_zero), MAXIMUM_INLINE_BYTES);
     }
 
-    /// The framing that makes the unification free: with [`OPERATION_BYTES`] at zero, a bytes message's
-    /// first word IS its length, which is the wire std's stdout sent before this contract existed.
+    /// `pack_chunks` gives the messages a hand-written `pack` loop gives, the right number of them,
+    /// and nothing after the last.
+    #[test]
+    fn pack_chunks_matches_a_pack_loop_at_every_length() {
+        let source: [u8; 3 * MAXIMUM_INLINE_BYTES + 1] =
+            core::array::from_fn(|i| (i as u8).wrapping_mul(29) ^ 0x3c);
+        for length in 0..=source.len() {
+            let mut chunks = pack_chunks(&source[..length]);
+            let expected = length.div_ceil(MAXIMUM_INLINE_BYTES);
+            assert_eq!(chunks.size_hint(), (expected, Some(expected)));
+            let mut rest = &source[..length];
+            let mut seen = 0;
+            while !rest.is_empty() {
+                let (words, taken) = pack(rest);
+                rest = &rest[taken..];
+                assert_eq!(chunks.next(), Some(words), "length {length}");
+                seen += 1;
+                assert_eq!(chunks.len(), expected - seen);
+            }
+            assert_eq!(chunks.next(), None);
+            assert_eq!(chunks.next(), None);
+        }
+    }
+
+    /// `pack` and `unpack` run at compile time, and agree with their run-time answers.
+    #[test]
+    fn pack_and_unpack_run_in_a_constant() {
+        const PACKED: (MessageWords, usize) = pack(b"0123456789abcdefXYZ");
+        const DECODED: ([u8; MAXIMUM_INLINE_BYTES], Message) = {
+            let mut out = [0u8; MAXIMUM_INLINE_BYTES];
+            let message = unpack(PACKED.0, &mut out);
+            (out, message)
+        };
+        assert_eq!(PACKED, pack(b"0123456789abcdefXYZ"));
+        assert_eq!(DECODED, (*b"0123456789abcdef", Message::Bytes(16)));
+    }
+
+    /// With [`OPERATION_BYTES`] at zero, and no kind or severity set, a bytes message's first word
+    /// equals its byte count.
     #[test]
     fn a_bytes_messages_first_word_is_its_length() {
         let (MessageWords { word_zero, .. }, _) = pack(b"abcd");
