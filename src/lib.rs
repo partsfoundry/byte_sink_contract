@@ -221,13 +221,22 @@ pub const fn len(word_zero: u64) -> usize {
 
 /// The first word of an end-of-stream message.
 ///
+/// An end of stream is the one exact message `(end_of_stream(), 0, 0)`. Its two reserved words
+/// carry nothing, and [`Message::decode`] refuses a message that puts something in them.
+///
 /// # Examples
 ///
 /// ```
-/// use byte_sink_contract::{MAXIMUM_INLINE_BYTES, Message, MessageWords, end_of_stream};
+/// use byte_sink_contract::{DecodeError, MAXIMUM_INLINE_BYTES, Message, MessageWords, end_of_stream};
 ///
+/// let mut buf = [0u8; MAXIMUM_INLINE_BYTES];
 /// let end = MessageWords::new(end_of_stream(), 0, 0);
-/// assert_eq!(Message::decode(end, &mut [0u8; MAXIMUM_INLINE_BYTES]), Ok(Message::EndOfStream));
+/// assert_eq!(Message::decode(end, &mut buf), Ok(Message::EndOfStream));
+/// // A status in a reserved word:
+/// assert!(matches!(
+///     Message::decode(MessageWords::new(end_of_stream(), 0, 2), &mut buf),
+///     Err(DecodeError::ReservedBitsSet { .. }),
+/// ));
 /// ```
 #[doc(alias = "eof")]
 pub const fn end_of_stream() -> u64 {
@@ -597,8 +606,6 @@ impl Message {
     /// [`DecodeError::ReservedBitsSet`] for any bit set below the opcode or in either reserved word.
     /// `out` is left untouched by a refusal.
     ///
-    /// # Examples
-    ///
     /// With [`Operation::BYTES`] the first word is the byte count, and a length the message cannot
     /// hold is refused rather than obeyed:
     ///
@@ -619,23 +626,6 @@ impl Message {
     ///     Err(DecodeError::CountPastMessage { count: 17, .. }),
     /// ));
     /// ```
-    ///
-    /// An end of stream is the one exact message `(end_of_stream(), 0, 0)`. Its two reserved words
-    /// carry nothing, and a writer that puts something in them is refused:
-    ///
-    /// ```
-    /// use byte_sink_contract::{DecodeError, MAXIMUM_INLINE_BYTES, Message, MessageWords, end_of_stream};
-    ///
-    /// let mut buf = [0u8; MAXIMUM_INLINE_BYTES];
-    /// assert_eq!(Message::decode(MessageWords::new(end_of_stream(), 0, 0), &mut buf), Ok(Message::EndOfStream));
-    /// // A status in a reserved word:
-    /// assert!(matches!(
-    ///     Message::decode(MessageWords::new(end_of_stream(), 0, 2), &mut buf),
-    ///     Err(DecodeError::ReservedBitsSet { .. }),
-    /// ));
-    /// ```
-    ///
-    /// `decode` is a `const fn`.
     pub const fn decode(
         words: MessageWords,
         out: &mut [u8; MAXIMUM_INLINE_BYTES],
