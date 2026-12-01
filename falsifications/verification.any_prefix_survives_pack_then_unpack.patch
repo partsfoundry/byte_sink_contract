@@ -9,12 +9,12 @@ comparison failing at `n = 9`.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -187,7 +187,7 @@
-     let mut lo = [0u8; 8];
-     let mut hi = [0u8; 8];
-     lo.copy_from_slice(&words[..8]);
--    hi.copy_from_slice(&words[8..]);
-+    hi.copy_from_slice(&words[..8]);
-     (
+@@ -272,7 +272,7 @@ pub const fn pack(bytes: &[u8]) -> (MessageWords, usize) {
          MessageWords::new(
              first_word(OPERATION_BYTES, n as u32),
+             value as u64,
+-            (value >> 64) as u64,
++            value as u64,
+         ),
+         n,
+     )

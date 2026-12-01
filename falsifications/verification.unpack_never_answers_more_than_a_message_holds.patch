@@ -9,7 +9,7 @@ count of 17.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -307,7 +307,7 @@
+@@ -474,7 +474,7 @@ pub const fn unpack(words: MessageWords, out: &mut [u8; MAXIMUM_INLINE_BYTES]) -
      match operation(word_zero) {
          OPERATION_BYTES => {
              // Compared as `u64`, so a target whose `usize` is narrower cannot truncate the count.

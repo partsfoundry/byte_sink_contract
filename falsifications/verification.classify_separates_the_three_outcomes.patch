@@ -9,9 +9,9 @@ failing at a return of 0.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -346,7 +346,7 @@
- /// channel to report on, its only channel being the broken one. The conservative reading keeps it
- /// running; the alternative kills a program because its spawner was careless.
+@@ -523,7 +523,7 @@ pub enum Sent {
+ /// assert_eq!(classify(-2), Sent::NoSink); // keep running; the bytes go nowhere
+ /// ```
  pub const fn classify(returned: i64) -> Sent {
 -    if returned >= 0 {
 +    if returned > 0 {

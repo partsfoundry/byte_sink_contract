@@ -9,9 +9,9 @@ it failing for any level above 7.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -233,7 +233,7 @@
- /// least alarming reading of a level nobody defined). It acts on any first word, but only a bytes
- /// message's bits are read.
+@@ -391,7 +391,7 @@ pub const fn severity(word_zero: u64) -> Option<u8> {
+ /// assert_eq!(len(marked), 11); // the count is untouched
+ /// ```
  pub const fn with_severity(word_zero: u64, level: u8) -> u64 {
 -    let level = if level > 7 { 7 } else { level };
 +    let level = if level > 7 { 8 } else { level };

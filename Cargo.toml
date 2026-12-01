@@ -6,9 +6,19 @@ rust-version = "1.88"
 description = "A message format for writing bytes to a terminal, a file or a pipe: up to sixteen bytes in three registers, an end-of-stream message and a checked decoder; no_std, proven with Kani"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/byte_sink_contract"
+documentation = "https://docs.rs/byte_sink_contract"
 readme = "README.md"
 keywords = ["no-std", "framing", "protocol", "kani"]
 categories = ["no-std", "encoding"]
+include = [
+    "/src/**",
+    "/falsifications/**",
+    "/Cargo.toml",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+]
 publish = false     # stays until the release that publishes
 
 # The one framing every "write these bytes there" destination speaks, so a terminal, a file and a
