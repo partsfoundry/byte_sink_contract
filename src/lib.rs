@@ -14,6 +14,7 @@
 //! | second | bytes 0 to 7, little-endian |
 //! | third | bytes 8 to 15, little-endian |
 //!
+
 //! # Why this shape
 //!
 //! - **Registers, not a shared page.** A shared page would give every sink a mapping and a lifetime
@@ -36,6 +37,7 @@
 //! [`Message::Malformed`]. A program with a result to report after its stream ends sends it on a
 //! channel of its own.
 //!
+
 //! # Why `unpack` fills a buffer
 //!
 //! [`unpack`] writes a message's bytes into the caller's `[u8; 16]` and returns the count, where a
@@ -225,7 +227,6 @@ impl MessageWords {
 /// let mut messages = 0;
 /// let mut received = [0u8; 32];
 /// let mut got = 0;
-/// let mut ended = false;
 ///
 /// let mut rest = &line[..];
 /// while !rest.is_empty() {
@@ -244,13 +245,9 @@ impl MessageWords {
 ///     }
 /// }
 /// let end = MessageWords::new(end_of_stream(), 0, 0);
-/// if let Message::EndOfStream = unpack(end, &mut [0u8; MAXIMUM_INLINE_BYTES]) {
-///     ended = true;
-/// }
-///
+/// assert_eq!(unpack(end, &mut [0u8; MAXIMUM_INLINE_BYTES]), Message::EndOfStream);
 /// assert_eq!(messages, 2); // 16 + 4
 /// assert_eq!(&received[..got], line);
-/// assert!(ended);
 /// ```
 ///
 /// `pack` is a `const fn`, so a build can pack a fixed message, such as a prompt.
