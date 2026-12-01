@@ -109,11 +109,11 @@ fn decode_refuses_every_reserved_first_word_bit() {
     );
 }
 
-/// Falsification: replayable `falsifications/verification.decode_refuses_a_severity_past_trace.patch`
-/// **A text message whose severity field is above 9 is refused for that reason**, and one whose
-/// field is 9 or below is not refused for its severity.
+/// Falsification: replayable `falsifications/verification.decode_refuses_a_severity_past_debug.patch`
+/// **A text message whose severity field is above 8 is refused for that reason**, and one whose
+/// field is 8 or below is not refused for its severity.
 #[kani::proof]
-fn decode_refuses_a_severity_past_trace() {
+fn decode_refuses_a_severity_past_debug() {
     let word_zero = any_bytes_first_word();
     kani::assume(word_zero & RESERVED_FIRST_WORD_BITS == 0);
     kani::assume(kind(word_zero).0 == Kind::TEXT.0);
@@ -122,8 +122,8 @@ fn decode_refuses_a_severity_past_trace() {
     let mut out = [0u8; MAXIMUM_INLINE_BYTES];
     let decoded = Message::decode(words, &mut out);
     assert_eq!(
-        decoded == Err(DecodeError::SeverityPastTrace { field }),
-        field > 9
+        decoded == Err(DecodeError::SeverityPastDebug { field }),
+        field > 8
     );
 }
 

@@ -49,7 +49,7 @@ assert_eq!(&received[..got], line);
 ```
 
 A refusal is a `DecodeError` that names its cause: an opcode or body kind the framing does not
-define, a count past sixteen, a reserved bit, a severity past trace, or a non-zero byte past the
+define, a count past sixteen, a reserved bit, a severity past debug, or a non-zero byte past the
 count. The contract reserves bits 55:48 and the bytes past the count: a writer sends zero in them
 and a sink refuses anything else.
 
@@ -69,8 +69,8 @@ assert_eq!(classify(-2), Err(SendError::NoSink)); // no sink: the writer keeps r
 A writer ignores `SendError::NoSink` and keeps running, so it matches that variant before it
 passes an error up.
 
-A log writer marks a bytes message with a `Severity`: the eight syslog levels, then `Trace` below
-`Debug`. The field holds the level plus one, and zero means the writer set none.
+A log writer marks a bytes message with a `Severity`: the eight syslog levels. The
+field holds the level plus one, and zero means the writer set none.
 
 ## What is proven
 
@@ -90,8 +90,8 @@ Nine Kani harnesses state the framing for every input:
   length.
 - `decode_refuses_every_reserved_first_word_bit`: a bytes message with a bit set in 55:48 gets that
   refusal, whatever else it carries.
-- `decode_refuses_a_severity_past_trace`: a text message gets the severity refusal if and only if
-  its field is above 9.
+- `decode_refuses_a_severity_past_debug`: a text message gets the severity refusal if and only if
+  its field is above 8.
 - `decode_takes_a_text_message_only_with_no_byte_past_its_count`: the decoder takes a text message
   if and only if every byte past its count is zero.
 

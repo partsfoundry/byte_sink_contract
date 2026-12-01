@@ -415,13 +415,13 @@ impl core::iter::FusedIterator for PackChunks<'_> {}
 /// **Where a bytes message's severity rides**: bits 39:32 of the first word. A log writer shares
 /// this framing rather than having its own: a terminal, a pipe and a file read the count through
 /// [`len`] and never see these bits. The field is eight bits and holds a [`Severity`]'s wire value,
-/// its level plus one: 1 emergency to 8 debug, then 9 trace. 0 means not set, and a sink that cares
-/// then infers a level from the stream. [`Message::decode`] refuses a field above 9. A consumer
+/// its level plus one: 1 emergency to 8 debug. 0 means not set, and a sink that cares
+/// then infers a level from the stream. [`Message::decode`] refuses a field above 8. A consumer
 /// reads these bits only on a bytes message.
 pub const SEVERITY_SHIFT: u32 = 32;
 
 /// How alarming a bytes message is: the eight levels of the syslog protocol (Request for Comments
-/// 5424) in its order, most alarming first, then [`Severity::Trace`] below [`Severity::Debug`].
+/// 5424) in its order, most alarming first.
 /// Each discriminant is the level; the field in the first word holds the level plus one (see
 /// [`SEVERITY_SHIFT`]).
 ///
@@ -431,7 +431,7 @@ pub const SEVERITY_SHIFT: u32 = 32;
 /// use byte_sink_contract::Severity;
 ///
 /// assert_eq!(Severity::Error as u8, 3);
-/// assert!(Severity::Emergency < Severity::Trace);
+/// assert!(Severity::Emergency < Severity::Debug);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
@@ -452,13 +452,11 @@ pub enum Severity {
     Informational = 6,
     /// A debug-level message. Level 7, wire value 8.
     Debug = 7,
-    /// Finer than debug, which syslog does not have. Level 8, wire value 9.
-    Trace = 8,
 }
 
 impl Severity {
     /// Every level, most alarming first.
-    const ALL: [Severity; 9] = [
+    const ALL: [Severity; 8] = [
         Severity::Emergency,
         Severity::Alert,
         Severity::Critical,
@@ -467,7 +465,6 @@ impl Severity {
         Severity::Notice,
         Severity::Informational,
         Severity::Debug,
-        Severity::Trace,
     ];
 }
 
@@ -522,7 +519,7 @@ impl From<Kind> for u64 {
 }
 
 /// The severity a bytes message's first word carries, or `None` when the writer did not set one
-/// (see [`SEVERITY_SHIFT`]). A field above 9 also reads as `None`; [`Message::decode`] refuses
+/// (see [`SEVERITY_SHIFT`]). A field above 8 also reads as `None`; [`Message::decode`] refuses
 /// such a message, so a sink that decoded it first meets `None` only for an unset level.
 ///
 /// # Examples
@@ -601,7 +598,7 @@ impl Message {
     /// opcode this contract does not define. For a bytes message, [`DecodeError::CountPastMessage`]
     /// for a count past [`MAXIMUM_INLINE_BYTES`], [`DecodeError::ReservedBitsSet`] for a bit set
     /// in bits 55:48, [`DecodeError::UnknownKind`] for a kind other than [`Kind::TEXT`],
-    /// [`DecodeError::SeverityPastTrace`] for a severity field above 9, and
+    /// [`DecodeError::SeverityPastDebug`] for a severity field above 8, and
     /// [`DecodeError::BytesPastCount`] for a non-zero byte past the count. For an end of stream,
     /// [`DecodeError::ReservedBitsSet`] for any bit set below the opcode or in either reserved word.
     /// `out` is left untouched by a refusal.
@@ -653,7 +650,7 @@ impl Message {
             }
             let field = ((word_zero >> SEVERITY_SHIFT) & 0xff) as u8;
             if field as usize > Severity::ALL.len() {
-                return Err(DecodeError::SeverityPastTrace { field });
+                return Err(DecodeError::SeverityPastDebug { field });
             }
             // The second word is bytes 0 to 7 and the third bytes 8 to 15, little-endian.
             let value = (word_one as u128) | ((word_two as u128) << 64);
@@ -712,9 +709,9 @@ pub enum DecodeError {
         /// The kind the first word carries.
         kind: Kind,
     },
-    /// A bytes message's severity field is above 9, the wire value of [`Severity::Trace`].
+    /// A bytes message's severity field is above 8, the wire value of [`Severity::Debug`].
     #[non_exhaustive]
-    SeverityPastTrace {
+    SeverityPastDebug {
         /// The field the first word carries.
         field: u8,
     },
@@ -742,8 +739,8 @@ impl core::fmt::Display for DecodeError {
             DecodeError::UnknownKind { kind } => {
                 write!(f, "the message's body kind {} is not defined", kind.0)
             }
-            DecodeError::SeverityPastTrace { field } => {
-                write!(f, "the message's severity field {field} is above 9")
+            DecodeError::SeverityPastDebug { field } => {
+                write!(f, "the message's severity field {field} is above 8")
             }
             DecodeError::BytesPastCount { count } => write!(
                 f,
@@ -954,11 +951,11 @@ mod tests {
             severity(with_severity(words.word_zero, Severity::Emergency)),
             Some(Severity::Emergency)
         );
-        assert_eq!(severity(words.word_zero | (10 << SEVERITY_SHIFT)), None);
+        assert_eq!(severity(words.word_zero | (9 << SEVERITY_SHIFT)), None);
     }
 
     /// The severity field is frozen: each level has the wire value its syslog level plus one
-    /// gives, trace is 9 below debug's 8, and every level reads back as itself.
+    /// gives, and every level reads back as itself.
     #[test]
     fn each_severity_has_its_wire_value_and_reads_back() {
         let expected = [
@@ -970,7 +967,6 @@ mod tests {
             (Severity::Notice, 6),
             (Severity::Informational, 7),
             (Severity::Debug, 8),
-            (Severity::Trace, 9),
         ];
         for (level, wire) in expected {
             let word_zero = with_severity(0, level);
@@ -981,7 +977,7 @@ mod tests {
                 Ok(Message::Bytes(0))
             );
         }
-        for field in 10..=0xffu64 {
+        for field in 9..=0xffu64 {
             assert_eq!(severity(field << SEVERITY_SHIFT), None, "field {field}");
         }
     }
@@ -1047,17 +1043,17 @@ mod tests {
         );
     }
 
-    /// A severity field of 10 to 255 is refused, and 9, trace, is the last one taken.
+    /// A severity field of 9 to 255 is refused, and 8, debug, is the last one taken.
     #[test]
-    fn a_severity_past_trace_is_refused() {
+    fn a_severity_past_debug_is_refused() {
         assert_eq!(
-            decode(MessageWords::new(9 << SEVERITY_SHIFT, 0, 0)),
+            decode(MessageWords::new(8 << SEVERITY_SHIFT, 0, 0)),
             Ok(Message::Bytes(0))
         );
-        for field in 10..=0xffu8 {
+        for field in 9..=0xffu8 {
             assert_eq!(
                 decode(MessageWords::new((field as u64) << SEVERITY_SHIFT, 0, 0)),
-                Err(DecodeError::SeverityPastTrace { field }),
+                Err(DecodeError::SeverityPastDebug { field }),
             );
         }
     }
@@ -1155,8 +1151,8 @@ mod tests {
                 "the message's body kind 3 is not defined",
             ),
             (
-                DecodeError::SeverityPastTrace { field: 10 },
-                "the message's severity field 10 is above 9",
+                DecodeError::SeverityPastDebug { field: 10 },
+                "the message's severity field 10 is above 8",
             ),
             (
                 DecodeError::BytesPastCount { count: 4 },
