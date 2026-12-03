@@ -5,6 +5,9 @@
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/byte_sink_contract#license)
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/byte_sink_contract/blob/main/Cargo.toml)
 
+> This crate moved to the module `moho_abi::byte_sink` in [nifeos/moho_abi](https://github.com/nifeos/moho_abi).
+> This repository is archived, and no change lands here.
+
 One framing for "write these bytes there".
 
 Up to sixteen bytes ride in three 64-bit message registers, with an opcode and a count in the first
